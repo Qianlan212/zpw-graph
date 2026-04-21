@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>张平文院士关系网络图</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#060d1f; overflow:hidden; font-family:'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif; user-select:none; }
+canvas { display:block; cursor:grab; }
+canvas.grabbing { cursor:grabbing; }
+#tooltip {
+  position:fixed; background:rgba(6,16,40,0.96); border:1px solid #2a5a9a;
+  border-radius:10px; padding:12px 16px; color:#cde; font-size:12px;
+  max-width:270px; pointer-events:none; display:none; z-index:100;
+  line-height:1.75; box-shadow:0 4px 28px rgba(0,60,200,0.45);
+}
+#tooltip h3 { color:#7ac4ff; font-size:13.5px; margin-bottom:5px; border-bottom:1px solid #1a3a6a; padding-bottom:4px; }
+#tooltip .desc { color:#a8c4de; white-space:pre-line; font-size:11.5px; margin:5px 0 8px; }
+#tooltip .tag { display:inline-block; background:rgba(40,100,200,0.28); border:1px solid #2a5a9a; border-radius:3px; padding:0 5px; font-size:10px; margin:2px 2px 0 0; color:#8cc8ff; }
+#header {
+  position:fixed; top:0; left:0; right:0; height:62px;
+  background:linear-gradient(180deg,rgba(6,14,32,0.98) 0%,transparent 100%);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none;
+}
+#title { color:#7ac4ff; font-size:20px; font-weight:700; letter-spacing:3px; text-shadow:0 0 18px rgba(100,180,255,0.5); }
+#subtitle { color:#4a7a9a; font-size:11px; margin-top:3px; letter-spacing:1.5px; }
+#legend {
+  position:fixed; top:78px; left:15px; background:rgba(6,14,32,0.92);
+  border:1px solid #1e3a6a; border-radius:10px; padding:11px 14px; color:#99aabb; font-size:10.5px;
+}
+#legend h3 { color:#6ab3f3; font-size:11px; margin-bottom:7px; letter-spacing:1px; }
+.li { display:flex; align-items:center; margin:4px 0; }
+.dot { width:9px; height:9px; border-radius:50%; margin-right:7px; flex-shrink:0; }
+.sep { height:1px; background:#1e3a6a; margin:5px 0; }
+#hint { position:fixed; bottom:13px; right:15px; color:#3a5a7a; font-size:10px; text-align:right; line-height:1.9; }
+#stats { position:fixed; bottom:13px; left:15px; color:#3a6080; font-size:10px; }
+#stats b { color:#5a9acc; }
+</style>
+<base target="_blank">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="tooltip"></div>
+<div id="header">
+  <div id="title">张平文院士关系网络图</div>
+  <div id="subtitle">中国科学院院士 · 北大数学科学学院教授 · 大数据分析与应用技术国家工程实验室主任</div>
+</div>
+<div id="legend">
+  <h3>节点类型</h3>
+  <div class="li"><div class="dot" style="background:#ff6b35"></div>核心人物</div>
+  <div class="li"><div class="dot" style="background:#06d6a0"></div>学术合作者</div>
+  <div class="li"><div class="dot" style="background:#c77dff"></div>师承学生</div>
+  <div class="li"><div class="dot" style="background:#2a6abf"></div>任职机构</div>
+  <div class="li"><div class="dot" style="background:#00c896"></div>创立机构/项目</div>
+  <div class="li"><div class="dot" style="background:#8ecae6"></div>研究方向</div>
+  <div class="sep"></div>
+  <h3 style="margin-bottom:6px">关系类型</h3>
+  <div class="li"><div style="width:18px;height:2px;background:#06d6a0;margin-right:7px"></div>合作</div>
+  <div class="li"><div style="width:18px;height:2px;background:#c77dff;margin-right:7px"></div>师承</div>
+  <div class="li"><div style="width:18px;height:2px;background:#00c896;margin-right:7px"></div>创立</div>
+  <div class="li"><div style="width:18px;height:2px;background:#2a6abf;margin-right:7px"></div>任职</div>
+  <div class="li"><div style="width:18px;height:2px;background:#4a7aaa;border-top:1px dashed #4a7aaa;margin-right:7px"></div>隶属/研究</div>
+</div>
+<div id="hint">滚轮缩放 · 拖拽平移<br>点击节点 → 高亮关联<br>再次点击 → 取消</div>
+<div id="stats">节点 <b id="nc">—</b> &nbsp;|&nbsp; 关系 <b id="lc">—</b></div>
+
+<script>
+// ─────────────────────── DATA ────────────────────────────────────────────────
+const GC = {
+  core:'#ff6b35', edu:'#4a9eff', career:'#2a6abf', founded:'#00c896',
+  student:'#c77dff', collab:'#06d6a0', award:'#ffd166', biz:'#ef476f',
+  research:'#8ecae6', initiative:'#f77f00'
+};
+const LC = {
+  '求学':'#4a9eff','工作':'#2a6abf','创立':'#00c896','师承':'#c77dff',
+  '商业':'#ef476f','合作':'#06d6a0','荣誉':'#ffd166','研究':'#8ecae6','隶属':'#2a4a7a'
+};
+const LD = {'隶属':true,'研究':true};  // dashed link types
+
+const N = [
+  {id:'zhang', lbl:'张平文', g:'core', r:34,
+   desc:'中国科学院院士\n北京大学数学科学学院教授\n大数据分析与应用技术国家工程实验室主任\n北京大数据研究院创始人之一\n主要从事科学计算与机器学习研究',
+   tags:['中科院院士','北大教授','实验室主任']},
+
+  {id:'eweinan', lbl:'鄂维南', g:'collab', r:18,
+   desc:'中国科学院院士\n北京大数据研究院创始人\n大数据分析与应用技术国家工程实验室联席主任\n共同承担"科学计算与机器学习"基础科学中心项目',
+   tags:['中科院院士','研究院创始人','联席主任']},
+
+  {id:'gaowen', lbl:'高文', g:'collab', r:16,
+   desc:'中国工程院院士\n北京大数据研究院核心团队（2015年）\n四位院士之一\n学术盟友',
+   tags:['工程院院士','学术盟友','2015']},
+
+  {id:'niezuoren', lbl:'聂祚仁', g:'collab', r:16,
+   desc:'中国工程院院士\n北京大数据研究院核心团队（2015年）\n四位院士之一\n学术盟友',
+   tags:['工程院院士','学术盟友','2015']},
+
+  {id:'linhuazhen', lbl:'林华珍', g:'collab', r:15,
+   desc:'2025年获武汉大学弘毅客座讲席教授\n武汉数学与智能研究院\n统计学与AI理论基础专家\n学术盟友',
+   tags:['弘毅讲席','统计学','AI理论']},
+
+  {id:'yangchao', lbl:'杨超', g:'student', r:15,
+   desc:'北京大学数学科学学院教授\n国家工程实验室副主任\n张平文学生',
+   tags:['北大教授','实验室副主任','学生']},
+
+  {id:'hujun', lbl:'胡俊', g:'student', r:15,
+   desc:'北京大学重庆大数据研究院院长\n北京大学数学科学学院党委书记\n张平文学生',
+   tags:['北大党委书记','重庆大数据院','学生']},
+
+  {id:'liruo', lbl:'李若', g:'student', r:15,
+   desc:'北京大学数学科学学院教授\n北京大学重庆大数据研究院副院长\n张平文学生',
+   tags:['北大教授','重庆大数据院','学生']},
+
+  {id:'tangtao', lbl:'汤涛', g:'student', r:16,
+   desc:'中国科学院院士\n北京师范大学-香港浸会大学联合国际学院校长\n张平文学生',
+   tags:['中科院院士','UIC校长','学生']},
+
+  {id:'dongbin', lbl:'董彬', g:'student', r:15,
+   desc:'北京国际数学研究中心长聘副教授\n2022年ICM45分钟报告人\n张平文学生',
+   tags:['ICM报告人','长聘副教授','学生']},
+
+  {id:'xiabican', lbl:'夏壁灿', g:'student', r:14,
+   desc:'北京大学数学科学学院教授\n国家工程实验室副主任\n导师/学生',
+   tags:['北大教授','实验室副主任','导师/学生']},
+
+  {id:'lutiao', lbl:'卢眺', g:'student', r:13,
+   desc:'北京大学数学科学学院副教授\n1999-2004年北大博士\n导师/学生',
+   tags:['北大副教授','博士','导师/学生']},
+
+  {id:'jiangkai', lbl:'蒋凯', g:'student', r:13,
+   desc:'湘潭大学博士（联合培养）\n复杂流体建模与模拟专家\n导师/学生',
+   tags:['联合培养','复杂流体','导师/学生']},
+
+  {id:'huangjing', lbl:'黄晶', g:'student', r:13,
+   desc:'大数据分析与应用技术国家工程实验室产品与工程部副部长\n算法专家\n导师/学生',
+   tags:['算法专家','实验室副部长','导师/学生']},
+
+  {id:'bdid', lbl:['北京大数据','研究院'], g:'founded', r:16,
+   desc:'2015年成立\n张平文与鄂维南等四位院士共同发起\n大数据分析与应用核心技术研发平台',
+   tags:['2015成立','四位院士']},
+
+  {id:'nelab', lbl:['大数据分析与应用','国家工程实验室'], g:'career', r:16,
+   desc:'国家级科研平台\n张平文任主任，鄂维南任联席主任\n面向大数据关键技术的工程化研发',
+   tags:['国家工程实验室','主任/联席']},
+
+  {id:'pkumath', lbl:['北京大学','数学科学学院'], g:'career', r:14,
+   desc:'张平文任教单位\n中国数学研究与人才培养重镇',
+   tags:['北大','数学']},
+
+  {id:'bdi_cq', lbl:['北京大学重庆','大数据研究院'], g:'founded', r:14,
+   desc:'北京大学与重庆市共建\n胡俊任院长，李若任副院长\n产学研结合平台',
+   tags:['重庆','产学研']},
+
+  {id:'scml', lbl:['科学计算与','机器学习','基础科学中心'], g:'research', r:13,
+   desc:'张平文与鄂维南共同承担的基础科学中心项目\n面向科学计算与机器学习交叉前沿',
+   tags:['基础科学中心','科学计算','机器学习']},
+
+  {id:'wumi', lbl:['武汉数学与','智能研究院'], g:'career', r:12,
+   desc:'武汉大学相关研究机构\n林华珍任弘毅客座讲席教授',
+   tags:['武汉','数学与智能']},
+];
+
+const L = [
+  // 核心人物到合作者
+  {s:'zhang',t:'eweinan', type:'合作',lbl:'共同承担'},
+  {s:'zhang',t:'gaowen', type:'合作',lbl:'学术盟友'},
+  {s:'zhang',t:'niezuoren', type:'合作',lbl:'学术盟友'},
+  {s:'zhang',t:'linhuazhen', type:'合作',lbl:'学术盟友'},
+
+  // 核心人物到学生
+  {s:'zhang',t:'yangchao', type:'师承',lbl:'学生'},
+  {s:'zhang',t:'hujun', type:'师承',lbl:'学生'},
+  {s:'zhang',t:'liruo', type:'师承',lbl:'学生'},
+  {s:'zhang',t:'tangtao', type:'师承',lbl:'学生'},
+  {s:'zhang',t:'dongbin', type:'师承',lbl:'学生'},
+  {s:'zhang',t:'xiabican', type:'师承',lbl:'导师/学生'},
+  {s:'zhang',t:'lutiao', type:'师承',lbl:'导师/学生'},
+  {s:'zhang',t:'jiangkai', type:'师承',lbl:'导师/学生'},
+  {s:'zhang',t:'huangjing', type:'师承',lbl:'导师/学生'},
+
+  // 机构关系
+  {s:'zhang',t:'bdid', type:'创立',lbl:'共同发起'},
+  {s:'zhang',t:'nelab', type:'工作',lbl:'主任'},
+  {s:'zhang',t:'pkumath', type:'工作',lbl:'任教'},
+  {s:'eweinan',t:'bdid', type:'创立',lbl:'创始人'},
+  {s:'eweinan',t:'nelab', type:'工作',lbl:'联席主任'},
+  {s:'bdid',t:'gaowen', type:'隶属',lbl:'核心团队'},
+  {s:'bdid',t:'niezuoren', type:'隶属',lbl:'核心团队'},
+  {s:'pkumath',t:'yangchao', type:'隶属',lbl:''},
+  {s:'pkumath',t:'hujun', type:'隶属',lbl:''},
+  {s:'pkumath',t:'liruo', type:'隶属',lbl:''},
+  {s:'pkumath',t:'xiabican', type:'隶属',lbl:''},
+  {s:'pkumath',t:'lutiao', type:'隶属',lbl:''},
+  {s:'bdi_cq',t:'hujun', type:'工作',lbl:'院长'},
+  {s:'bdi_cq',t:'liruo', type:'工作',lbl:'副院长'},
+  {s:'zhang',t:'scml', type:'研究',lbl:'共同承担'},
+  {s:'eweinan',t:'scml', type:'研究',lbl:'共同承担'},
+  {s:'linhuazhen',t:'wumi', type:'工作',lbl:'弘毅讲席'},
+];
+
+// ─────────────────────── CANVAS SETUP ────────────────────────────────────────
+const cv = document.getElementById('c');
+const cx = cv.getContext('2d');
+const dpr = window.devicePixelRatio || 1;
+
+function setSize() {
+  cv.width  = window.innerWidth  * dpr;
+  cv.height = window.innerHeight * dpr;
+  cv.style.width  = window.innerWidth  + 'px';
+  cv.style.height = window.innerHeight + 'px';
+}
+setSize();
+window.addEventListener('resize', setSize);
+
+const W = () => window.innerWidth;
+const H = () => window.innerHeight;
+
+// ─────────────────────── INIT NODE POSITIONS ─────────────────────────────────
+// Group starting positions (relative to center, -1..1 of screen)
+const GP = {
+  core:[0,0], edu:[-0.36,-0.08], career:[0.02,-0.34], founded:[0.18,0.08],
+  student:[0.38,0.06], collab:[-0.36,-0.08], award:[-0.22,0.3],
+  research:[-0.36,0.22], biz:[0.38,-0.2], initiative:[0.12,0.42],
+};
+const gcnt = {}, gidx = {};
+N.forEach(n => { gcnt[n.g] = (gcnt[n.g]||0)+1; });
+N.forEach(n => {
+  const gp = GP[n.g]||[0,0];
+  gidx[n.g] = (gidx[n.g]||0)+1;
+  const idx = gidx[n.g], cnt = gcnt[n.g];
+  const spread = Math.min(cnt*38, 150);
+  const angle  = (idx/cnt) * Math.PI*2;
+  n.x  = W()/2 + gp[0]*W()*0.4 + Math.cos(angle)*spread*0.5 + (Math.random()-0.5)*20;
+  n.y  = H()/2 + gp[1]*H()*0.4 + Math.sin(angle)*spread*0.5 + (Math.random()-0.5)*20;
+  n.vx = 0; n.vy = 0; n.dragging = false;
+});
+
+// resolve links
+const NM = new Map(N.map(n=>[n.id,n]));
+const links = L.map(l=>({src:NM.get(l.s), tgt:NM.get(l.t), type:l.type, lbl:l.lbl}))
+               .filter(l=>l.src&&l.tgt);
+
+document.getElementById('nc').textContent = N.length;
+document.getElementById('lc').textContent = links.length;
+
+// ─────────────────────── FORCE SIMULATION ────────────────────────────────────
+const LDIST = {'求学':130,'工作':140,'创立':118,'师承':130,'商业':105,
+               '合作':165,'荣誉':105,'研究':108,'隶属':82};
+let alpha = 1.0;
+
+function tick() {
+  if (alpha < 0.002) return;
+  alpha *= 0.975;
+
+  // Repulsion O(n²)
+  for (let i = 0; i < N.length; i++) {
+    const a = N[i];
+    for (let j = i+1; j < N.length; j++) {
+      const b = N[j];
+      const dx = b.x-a.x, dy = b.y-a.y;
+      const d2 = dx*dx + dy*dy + 1;
+      const d  = Math.sqrt(d2);
+      const str = (a.g==='core'||b.g==='core') ? 20000 : 5500;
+      const f = str / d2;
+      const fx = f*dx/d, fy = f*dy/d;
+      a.vx -= fx; a.vy -= fy;
+      b.vx += fx; b.vy += fy;
+    }
+  }
+
+  // Spring
+  links.forEach(l => {
+    const dx = l.tgt.x-l.src.x, dy = l.tgt.y-l.src.y;
+    const d  = Math.sqrt(dx*dx+dy*dy)||0.1;
+    const rest = LDIST[l.type]||140;
+    const f  = (d-rest)*0.1;
+    const fx = f*dx/d, fy = f*dy/d;
+    l.src.vx += fx; l.src.vy += fy;
+    l.tgt.vx -= fx; l.tgt.vy -= fy;
+  });
+
+  // Gravity to center
+  N.forEach(n => {
+    n.vx += (W()/2 - n.x) * 0.008;
+    n.vy += (H()/2 - n.y) * 0.008;
+  });
+
+  // Integrate
+  N.forEach(n => {
+    if (n.dragging) return;
+    n.vx *= 0.78; n.vy *= 0.78;
+    n.x  += n.vx * alpha;
+    n.y  += n.vy * alpha;
+  });
+}
+
+// ─────────────────────── TRANSFORM ───────────────────────────────────────────
+let tx=0, ty=0, sc=1;
+function toScreen(wx,wy){ return [wx*sc+tx, wy*sc+ty]; }
+function toWorld(sx,sy){ return [(sx-tx)/sc, (sy-ty)/sc]; }
+
+// ─────────────────────── HIT TEST ────────────────────────────────────────────
+function nodeAt(sx,sy) {
+  const [wx,wy]=toWorld(sx,sy);
+  for (let i=N.length-1;i>=0;i--) {
+    const n=N[i], dx=n.x-wx, dy=n.y-wy;
+    if (dx*dx+dy*dy<n.r*n.r) return n;
+  }
+  return null;
+}
+
+// ─────────────────────── CONNECTED SET ───────────────────────────────────────
+function connected(node) {
+  const ids=new Set([node.id]);
+  links.forEach(l=>{
+    if(l.src.id===node.id) ids.add(l.tgt.id);
+    if(l.tgt.id===node.id) ids.add(l.src.id);
+  });
+  return ids;
+}
+
+// ─────────────────────── COLOR HELPERS ───────────────────────────────────────
+function rgba(hex,a){
+  const r=parseInt(hex.slice(1,3),16), g=parseInt(hex.slice(3,5),16), b=parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+function lighter(hex,n=60){
+  return '#'+[1,3,5].map(i=>Math.min(255,parseInt(hex.slice(i,i+2),16)+n)
+    .toString(16).padStart(2,'0')).join('');
+}
+
+// ─────────────────────── DRAW ────────────────────────────────────────────────
+let hovNode=null, selNode=null;
+
+function draw() {
+  cx.setTransform(dpr,0,0,dpr,0,0);
+  cx.clearRect(0,0,W(),H());
+
+  const conn = selNode ? connected(selNode) : null;
+
+  // Draw links
+  links.forEach(l => {
+    const [x1,y1] = toScreen(l.src.x, l.src.y);
+    const [x2,y2] = toScreen(l.tgt.x, l.tgt.y);
+    const col = LC[l.type]||'#4a6a9a';
+    let op = 0.55;
+    if (conn) op = (conn.has(l.src.id)&&conn.has(l.tgt.id)) ? 0.85 : 0.06;
+
+    const dx=x2-x1, dy=y2-y1, dist=Math.sqrt(dx*dx+dy*dy)||0.1;
+    const ex=x2-(l.tgt.r*sc+9)*dx/dist;
+    const ey=y2-(l.tgt.r*sc+9)*dy/dist;
+
+    cx.save();
+    cx.globalAlpha = op;
+    if(LD[l.type]) cx.setLineDash([4,3]); else cx.setLineDash([]);
+    cx.beginPath(); cx.moveTo(x1,y1); cx.lineTo(ex,ey);
+    cx.strokeStyle=col; cx.lineWidth=1.5; cx.stroke();
+
+    // arrowhead
+    const ang=Math.atan2(ey-y1,ex-x1);
+    cx.setLineDash([]);
+    cx.beginPath();
+    cx.moveTo(ex,ey);
+    cx.lineTo(ex-8*Math.cos(ang-0.38), ey-8*Math.sin(ang-0.38));
+    cx.lineTo(ex-8*Math.cos(ang+0.38), ey-8*Math.sin(ang+0.38));
+    cx.closePath(); cx.fillStyle=col; cx.fill();
+
+    // link label
+    if(l.lbl && op>0.2) {
+      const fs = Math.max(8, 9*Math.min(sc,1.4));
+      cx.font=`${fs}px 'PingFang SC','Microsoft YaHei',sans-serif`;
+      cx.fillStyle='#7a9abd'; cx.textAlign='center'; cx.textBaseline='middle';
+      cx.fillText(l.lbl, (x1+x2)/2, (y1+y2)/2-4);
+    }
+    cx.restore();
+  });
+
+  // Draw nodes
+  N.forEach(n => {
+    const [sx,sy]=toScreen(n.x,n.y);
+    const sr=n.r*sc;
+    const col=GC[n.g]||'#4a6a9a';
+    let op=1;
+    if(conn&&!conn.has(n.id)) op=0.12;
+
+    cx.save();
+    cx.globalAlpha=op;
+
+    // pulsing ring for core
+    if(n.g==='core') {
+      cx.beginPath(); cx.arc(sx,sy,sr+11,0,Math.PI*2);
+      cx.strokeStyle=rgba('#ff6b35',0.22); cx.lineWidth=1.5;
+      cx.setLineDash([5,4]); cx.stroke(); cx.setLineDash([]);
+    }
+
+    // glow halo for hovered/selected
+    if(n===hovNode || n===selNode) {
+      const grd=cx.createRadialGradient(sx,sy,sr*0.4,sx,sy,sr+10);
+      grd.addColorStop(0,rgba(col,0.35));
+      grd.addColorStop(1,rgba(col,0));
+      cx.beginPath(); cx.arc(sx,sy,sr+10,0,Math.PI*2);
+      cx.fillStyle=grd; cx.fill();
+    }
+
+    // main circle
+    cx.beginPath(); cx.arc(sx,sy,sr,0,Math.PI*2);
+    cx.fillStyle=rgba(col, n.g==='core'?1:0.82); cx.fill();
+    cx.strokeStyle=lighter(col,55); cx.lineWidth=n.g==='core'?2.5:1.5; cx.stroke();
+
+    // label
+    const lines=Array.isArray(n.lbl)?n.lbl:[n.lbl];
+    const fs = Math.max(8, Math.min(13, n.r*0.44))*Math.max(0.65,sc);
+    cx.font=(n.g==='core'?'bold ':'')+`${fs}px 'PingFang SC','Microsoft YaHei',sans-serif`;
+    cx.textAlign='center'; cx.textBaseline='middle';
+
+    if(n.g==='core') {
+      // label inside circle
+      cx.fillStyle='#fff';
+      const lh=fs*1.35;
+      lines.forEach((ln,i)=>{
+        cx.fillText(ln, sx, sy+(i-(lines.length-1)/2)*lh);
+      });
+    } else {
+      // label below circle
+      cx.fillStyle='#d4e8f8';
+      const lh=Math.max(10,fs*1.25);
+      const by=sy+sr+3;
+      lines.forEach((ln,i)=>{ cx.fillText(ln, sx, by+i*lh+lh*0.5); });
+    }
+
+    cx.restore();
+  });
+}
+
+// ─────────────────────── LOOP ─────────────────────────────────────────────────
+(function loop(){ tick(); draw(); requestAnimationFrame(loop); })();
+
+// ─────────────────────── TOOLTIP ─────────────────────────────────────────────
+const tip = document.getElementById('tooltip');
+function showTip(n,e) {
+  const lbl=Array.isArray(n.lbl)?n.lbl.join(' '):n.lbl;
+  tip.innerHTML=`<h3>${lbl}</h3><div class="desc">${n.desc}</div>${n.tags.map(t=>`<span class="tag">${t}</span>`).join('')}`;
+  tip.style.display='block';
+  let lx=e.clientX+15, ly=e.clientY-10;
+  if(lx+290>W()) lx=e.clientX-295;
+  if(ly+220>H()) ly=e.clientY-220;
+  tip.style.left=lx+'px'; tip.style.top=ly+'px';
+}
+function hideTip(){ tip.style.display='none'; }
+
+// ─────────────────────── MOUSE EVENTS ────────────────────────────────────────
+let panning=false, panOrig=null, dragN=null, moveDistSq=0, mdPos=null;
+
+function getXY(e){
+  const r=cv.getBoundingClientRect();
+  return [e.clientX-r.left, e.clientY-r.top];
+}
+
+cv.addEventListener('mousemove', e=>{
+  const [sx,sy]=getXY(e);
+  if(mdPos) moveDistSq=(sx-mdPos[0])**2+(sy-mdPos[1])**2;
+
+  if(dragN) {
+    const [wx,wy]=toWorld(sx,sy);
+    dragN.x=wx; dragN.y=wy; dragN.vx=0; dragN.vy=0;
+    alpha=Math.max(alpha,0.2);
+    return;
+  }
+  if(panning){ tx=sx-panOrig[0]; ty=sy-panOrig[1]; return; }
+
+  const n=nodeAt(sx,sy);
+  hovNode=n;
+  cv.style.cursor=n?'pointer':'grab';
+  if(n) showTip(n,e); else hideTip();
+});
+
+cv.addEventListener('mousedown', e=>{
+  const [sx,sy]=getXY(e);
+  mdPos=[sx,sy]; moveDistSq=0;
+  const n=nodeAt(sx,sy);
+  if(n){ dragN=n; n.dragging=true; }
+  else { panning=true; panOrig=[sx-tx,sy-ty]; }
+  cv.classList.add('grabbing');
+});
+
+cv.addEventListener('mouseup', e=>{
+  const [sx,sy]=getXY(e);
+  // Click = mousedown + mouseup with little movement
+  if(moveDistSq<16) {
+    const n=nodeAt(sx,sy);
+    selNode = n ? (selNode===n?null:n) : null;
+  }
+  if(dragN){ dragN.dragging=false; dragN=null; }
+  panning=false; mdPos=null;
+  cv.classList.remove('grabbing');
+  cv.style.cursor='grab';
+});
+
+cv.addEventListener('mouseleave',()=>{ panning=false; if(dragN){dragN.dragging=false;dragN=null;} hideTip(); cv.classList.remove('grabbing'); });
+
+cv.addEventListener('wheel', e=>{
+  e.preventDefault();
+  const [sx,sy]=getXY(e);
+  const factor = e.deltaY<0 ? 1.12 : 0.89;
+  const nsc = Math.max(0.18, Math.min(4.5, sc*factor));
+  tx = sx - (sx-tx)*(nsc/sc);
+  ty = sy - (sy-ty)*(nsc/sc);
+  sc = nsc;
+},{passive:false});
+
+// Touch support
+let t0=null;
+cv.addEventListener('touchstart',e=>{
+  e.preventDefault();
+  const t=e.touches[0]; const r=cv.getBoundingClientRect();
+  const sx=t.clientX-r.left, sy=t.clientY-r.top;
+  const n=nodeAt(sx,sy);
+  if(n){ dragN=n; n.dragging=true; }
+  else { panning=true; panOrig=[sx-tx,sy-ty]; t0=[sx,sy]; }
+},{passive:false});
+
+cv.addEventListener('touchmove',e=>{
+  e.preventDefault();
+  const t=e.touches[0]; const r=cv.getBoundingClientRect();
+  const sx=t.clientX-r.left, sy=t.clientY-r.top;
+  if(dragN){ const[wx,wy]=toWorld(sx,sy); dragN.x=wx; dragN.y=wy; alpha=Math.max(alpha,0.2); }
+  else if(panning){ tx=sx-panOrig[0]; ty=sy-panOrig[1]; }
+},{passive:false});
+
+cv.addEventListener('touchend',e=>{
+  if(dragN){ dragN.dragging=false; dragN=null; }
+  panning=false;
+  // Tap = touch with no move
+  if(t0&&e.changedTouches.length){
+    const t=e.changedTouches[0]; const r=cv.getBoundingClientRect();
+    const sx=t.clientX-r.left, sy=t.clientY-r.top;
+    if((sx-t0[0])**2+(sy-t0[1])**2<25){
+      const n=nodeAt(sx,sy);
+      selNode=n?(selNode===n?null:n):null;
+    }
+  }
+  t0=null;
+});
+
+// Pinch zoom
+let lastDist=null;
+cv.addEventListener('touchmove',e=>{
+  if(e.touches.length===2){
+    const r=cv.getBoundingClientRect();
+    const t0=e.touches[0], t1=e.touches[1];
+    const d=Math.hypot(t1.clientX-t0.clientX, t1.clientY-t0.clientY);
+    if(lastDist){
+      const factor=d/lastDist;
+      const mx=(t0.clientX+t1.clientX)/2-r.left;
+      const my=(t0.clientY+t1.clientY)/2-r.top;
+      const nsc=Math.max(0.18,Math.min(4.5,sc*factor));
+      tx=mx-(mx-tx)*(nsc/sc); ty=my-(my-ty)*(nsc/sc); sc=nsc;
+    }
+    lastDist=d;
+  } else { lastDist=null; }
+},{passive:false});
+cv.addEventListener('touchend',()=>{ lastDist=null; });
+</script>
+</body>
+</html>
